@@ -10,12 +10,6 @@ Never throwProviderException(Object error, StackTrace stackTrace) {
   throw ProviderException(error, stackTrace);
 }
 
-@internal
-extension ProviderExceptionX on ProviderException {
-  Never unwrap(StackTrace stackTrace) =>
-      rethrowWithStackTrace(exception, stackTrace);
-}
-
 /// The error and stack trace that [rethrowWithStackTrace] threw last.
 Object? _rethrownError;
 StackTrace? _rethrownStackTrace;

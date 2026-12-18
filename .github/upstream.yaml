@@ -6,7 +6,7 @@ sources:
   # commit is a week old.
   - name: rrousselGit/riverpod
     branch: https://github.com/rrousselGit/riverpod
-    pin: a16873f97a1eefd07e14506cb96fcd350c9e62e8
+    pin: 343da1efa58ea02b8fdab91e758c092130bb8cc2
     lag_days: 7
     # The packages that the app takes from this fork.
     paths:

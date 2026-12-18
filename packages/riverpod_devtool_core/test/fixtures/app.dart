@@ -1,5 +1,5 @@
 // The application that the tests inspect through its VM service.
-import 'dart:async';
+import 'dart:io';
 
 import 'package:riverpod/misc.dart';
 import 'package:riverpod/riverpod.dart';
@@ -56,6 +56,10 @@ final valuesProvider = Provider<Map<String, Object?>>(
 void main() {
   // This fork attaches the devtool observer only when this flag is set.
   debugRiverpodDevtoolEnabled = true;
+  // Keep the application running until the test kills it, or until the
+  // test dies without killing it, which closes the stdin of the application.
+  stdin.listen(null, onDone: () => exit(0));
+
   debugTrackProviderCreation = true;
   final container = ProviderContainer();
   container.listen(doubleProvider, (_, _) {});
@@ -64,7 +68,4 @@ void main() {
 
   // Tells the test that providers can be inspected.
   print('ready');
-
-  // Keep the application running until the test kills it.
-  Timer.periodic(const Duration(hours: 1), (_) {});
 }
