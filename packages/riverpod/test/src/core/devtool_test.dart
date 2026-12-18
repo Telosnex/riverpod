@@ -378,24 +378,31 @@ void main() {
       expect(devtool.frames.single.events, isEmpty);
     });
 
-    test('folds each frame into the snapshot once', () async {
-      // Folding the whole snapshot again at each frame would take minutes
-      // here, one frame per disposed container, instead of about a second.
-      final a = Provider((ref) => 0);
-      final b = Provider((ref) => ref.watch(a));
-      final c = Provider((ref) => ref.watch(b));
-      final containers = [
-        for (var i = 0; i < 10000; i++) ProviderContainer()..read(c),
-      ];
-      await _waitForDevtoolEvent();
-      expect(devtool.frames.single.events, hasLength(4 * containers.length));
-
-      for (final container in containers) {
-        container.dispose();
+    test(
+      'folds each frame into the snapshot once',
+      () async {
+        // Folding the whole snapshot again at each frame would take minutes
+        // here, one frame per disposed container, instead of about a second.
+        final a = Provider((ref) => 0);
+        final b = Provider((ref) => ref.watch(a));
+        final c = Provider((ref) => ref.watch(b));
+        final containers = [
+          for (var i = 0; i < 10000; i++) ProviderContainer()..read(c),
+        ];
         await _waitForDevtoolEvent();
-      }
-      expect(devtool.frames.single.events, isEmpty);
-    });
+        expect(devtool.frames.single.events, hasLength(4 * containers.length));
+
+        for (final container in containers) {
+          container.dispose();
+          await _waitForDevtoolEvent();
+        }
+        expect(devtool.frames.single.events, isEmpty);
+      },
+      // Browsers clamp nested zero-delay timers to about 4 ms, so the 10000
+      // waits exceed the timeout. The folding code is the same on every
+      // platform.
+      testOn: 'vm',
+    );
 
     test('lists the events of a snapshot once', () async {
       final container = ProviderContainer.test();
@@ -688,9 +695,8 @@ void main() {
           ProviderMeta.from(simpleElement).toBytes(path: 'provider'),
           OriginMeta.from(simpleElement).toBytes(path: 'origin'),
           ProviderElementAddEvent(simpleElement).toBytes(path: 'simpleEvent'),
-          ProviderElementAddEvent(
-            notifierElement,
-          ).toBytes(path: 'notifierEvent'),
+          ProviderElementAddEvent(notifierElement)
+              .toBytes(path: 'notifierEvent'),
         ),
       );
 

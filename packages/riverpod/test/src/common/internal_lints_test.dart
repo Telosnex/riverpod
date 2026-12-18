@@ -1,3 +1,7 @@
+// Isolate.resolvePackageUri and dart:io need the VM.
+@TestOn('vm')
+library;
+
 import 'dart:io';
 import 'dart:isolate';
 

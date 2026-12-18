@@ -2,6 +2,8 @@ import 'package:riverpod/misc.dart';
 import 'package:riverpod/src/common/result.dart';
 import 'package:test/test.dart';
 
+import '../utils.dart';
+
 void main() {
   group('Result.guard', () {
     test('returns the value of the callback', () {
@@ -15,7 +17,13 @@ void main() {
         $Result.guard<int>(
           () => Error.throwWithStackTrace('error', stackTrace),
         ),
-        $Result<int>.error('error', stackTrace),
+        isA<$ResultError<int>>()
+            .having((e) => e.error, 'error', 'error')
+            .having(
+              (e) => e.stackTrace,
+              'stackTrace',
+              isSameStackTrace(stackTrace),
+            ),
       );
     });
   });
@@ -67,7 +75,7 @@ void main() {
         fail('did not throw');
       } catch (err, stack) {
         expect(err, 'error');
-        expect(stack, stackTrace);
+        expect(stack, isSameStackTrace(stackTrace));
       }
     });
 
