@@ -25,6 +25,10 @@
   and a field read are no longer a use.
 - `provider_dependencies` no longer requires a class to repeat the
   `@Dependencies` of its static members.
+- `provider_dependencies` reports a second `@Dependencies` on one declaration:
+  only the first one is read.
+- `provider_dependencies` reports unused dependencies in the `@Dependencies` of
+  a State class that has a widget. It did not check that annotation before.
 - Support analyzer 13 and 14. Require Dart 3.13.
 
 ## 3.2.0 - 2026-11-06

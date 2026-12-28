@@ -244,6 +244,8 @@ List<_LocatedProvider> _findUsedDependencies(AccumulatedDependencyList list) {
 
   final visitor = _FindNestedDependency(
     list,
+    // When the list is a State, its code is what we check.
+    visitStates: list.isStateWithWidget,
     onProvider: (locatedProvider, nested, {required checkOverrides}) {
       final provider = locatedProvider.provider;
       if (provider is! GeneratorProviderDeclarationElement) return;
@@ -274,6 +276,18 @@ class _Data {
 }
 
 extension on AccumulatedDependencyList {
+  /// Whether this is a State class that has a widget in the same library.
+  /// The widget's `@Dependencies` covers the code of the State.
+  bool get isStateWithWidget =>
+      node.safeCast<ClassDeclaration>()?.state?.findWidgetAst() != null;
+
+  /// The `@Dependencies` after the first one. Only the first one is read.
+  Iterable<DependenciesAnnotation> get duplicateDependencies {
+    final node = this.node;
+    if (node is! AnnotatedNode) return const [];
+    return node.metadata.map((e) => e.dependencies).nonNulls.skip(1);
+  }
+
   AstNode get target =>
       riverpod?.annotation.dependencyList?.node ??
       riverpod?.annotation.node ??
@@ -290,6 +304,10 @@ class ProviderDependencies extends AnalysisRule {
     '{0}',
     severity: DiagnosticSeverity.WARNING,
   );
+
+  /// The message for a second `@Dependencies` on one declaration.
+  static const duplicateMessage =
+      'Duplicate @Dependencies. Only the first one is used.';
 
   @override
   DiagnosticCode get diagnosticCode => code;
@@ -318,10 +336,33 @@ class _Visitor extends SimpleAstVisitor<void> {
       // Ignore ProviderScopes. We only check annotations
       if (list.overrides != null) return;
 
-      // If the State has an associated widget, we don't visit it.
-      // The widget will already visit the state.
-      if (list.node.safeCast<ClassDeclaration>()?.state?.findWidgetAst() !=
-          null) {
+      for (final duplicate in list.duplicateDependencies) {
+        rule.reportAtNode(
+          duplicate.node,
+          arguments: [ProviderDependencies.duplicateMessage],
+        );
+      }
+
+      // If the State has an associated widget, the widget already visits the
+      // State and reports what is missing. Here we only report what the
+      // `@Dependencies` of the State lists and the State does not use.
+      if (list.isStateWithWidget) {
+        final own = list.dependencies;
+        final values = own?.dependencies.values;
+        if (own == null || values == null) return;
+
+        final used = _findUsedDependencies(list);
+        final unused = values
+            .where((e) => !used.any((u) => u.provider == e.provider))
+            .toList();
+        if (unused.isEmpty) return;
+
+        rule.reportAtNode(
+          own.dependenciesNode,
+          arguments: [
+            'Unused dependencies: ${unused.map((e) => e.provider.name).join(', ')}',
+          ],
+        );
         return;
       }
 
@@ -410,6 +451,14 @@ class ProviderDependenciesFix extends ResolvedCorrectionProducer {
     if (accumulatedDependencyList == null) return;
 
     final list = accumulatedDependencyList;
+
+    if (list.duplicateDependencies.isNotEmpty) {
+      await builder.addDartFileEdit(file, (builder) {
+        for (final duplicate in list.duplicateDependencies) {
+          builder.addDeletion(range.node(duplicate.node));
+        }
+      });
+    }
 
     // Recompute used dependencies
     final usedDependencies = _findUsedDependencies(list);
