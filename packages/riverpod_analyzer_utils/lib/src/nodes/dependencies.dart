@@ -363,10 +363,18 @@ extension on AnnotatedNode {
 }
 
 class IdentifierDependencies {
-  IdentifierDependencies._({required this.node, required this.dependencies});
+  IdentifierDependencies._({
+    required this.node,
+    required this.dependencies,
+    required this.isFromEnclosingClass,
+  });
 
   final Identifier node;
   final DependenciesAnnotationElement dependencies;
+
+  /// Whether [dependencies] is the `@Dependencies` of the class that declares
+  /// the member that [node] names, because the member has none of its own.
+  final bool isFromEnclosingClass;
 }
 
 @_ast
@@ -378,14 +386,36 @@ extension IdentifierDependenciesX on Identifier {
       final staticElement = element;
       if (staticElement == null) return null;
 
-      final dependencies = DependenciesAnnotationElement._of(
-        staticElement,
-        this,
-      );
+      final own = DependenciesAnnotationElement._of(staticElement, this);
+      final dependencies = own ?? _enclosingClassDependencies(staticElement);
       if (dependencies == null) return null;
 
-      return IdentifierDependencies._(node: this, dependencies: dependencies);
+      return IdentifierDependencies._(
+        node: this,
+        dependencies: dependencies,
+        isFromEnclosingClass: own == null,
+      );
     });
+  }
+
+  /// The `@Dependencies` of the class that declares [member], for a member
+  /// that has no `@Dependencies` of its own.
+  ///
+  /// `@Dependencies` on a class says that the code of its members uses those
+  /// providers. So using a constructor, a method or a written getter/setter
+  /// uses them. Reading a field does not run code of the class.
+  DependenciesAnnotationElement? _enclosingClassDependencies(Element member) {
+    if (member is! ExecutableElement) return null;
+    if (member is PropertyAccessorElement && member.isOriginVariable) {
+      return null;
+    }
+
+    // Not extensions: no code names an extension to call its members, so the
+    // lint never counted them.
+    final enclosing = member.enclosingElement;
+    if (enclosing is! InterfaceElement) return null;
+
+    return DependenciesAnnotationElement._of(enclosing, this);
   }
 }
 

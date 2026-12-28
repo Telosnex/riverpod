@@ -19,6 +19,12 @@
 - Fixed converting a stateful widget to a stateless one turning `other.field`
   into `field` when `other` is another instance of the widget. Only `widget.`
   is now removed.
+- `provider_dependencies` counts a class with `@Dependencies` as used only
+  where its code runs: a constructor, a method, a written getter or setter,
+  `extends` and `with`. A type (`is Foo`, `Foo x`, `List<Foo>`), a type literal
+  and a field read are no longer a use.
+- `provider_dependencies` no longer requires a class to repeat the
+  `@Dependencies` of its static members.
 - Support analyzer 13 and 14. Require Dart 3.13.
 
 ## 3.2.0 - 2026-11-06

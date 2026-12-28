@@ -5,6 +5,7 @@ import 'package:analyzer/analysis_rule/rule_context.dart';
 import 'package:analyzer/analysis_rule/rule_visitor_registry.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:analyzer/error/error.dart';
 import 'package:analyzer_plugin/utilities/change_builder/change_builder_core.dart';
@@ -131,6 +132,15 @@ class _FindNestedDependency extends RecursiveRiverpodAstVisitor {
 
     if (_isSelfReference(node.dependencies)) return;
 
+    // A class that calls its own member, from a nested declaration such as a
+    // local function.
+    if (node.isFromEnclosingClass && _isInside(node.dependencies)) return;
+
+    // The name of a class is not a use of the class. It is the target of a
+    // static member (`Class.member`, where `member` is visited too) or a
+    // type literal.
+    if (node.node.element is InstanceElement) return;
+
     if (node.dependencies.dependencies case final deps?) {
       for (final dep in deps) {
         onProvider(
@@ -148,11 +158,28 @@ class _FindNestedDependency extends RecursiveRiverpodAstVisitor {
     return node == accumulatedDependencyList.dependencies?.element;
   }
 
+  /// Whether the code is in the declaration that has the annotation [node].
+  bool _isInside(DependenciesAnnotationElement node) {
+    for (
+      AccumulatedDependencyList? current = accumulatedDependencyList;
+      current != null;
+      current = current.parent
+    ) {
+      if (current.dependencies?.element == node) return true;
+    }
+    return false;
+  }
+
   @override
   void visitNamedTypeDependencies(NamedTypeDependencies node) {
     super.visitNamedTypeDependencies(node);
 
     if (_isSelfReference(node.dependencies)) return;
+
+    // A type runs no code. `x is Foo`, `Foo x` and `List<Foo>` do not use the
+    // dependencies of `Foo`: calls to its members do, and they are visited as
+    // identifiers.
+    if (!_usesTheClass(node.node)) return;
 
     final type = node.node.type;
     if (type == null) return;
@@ -170,6 +197,73 @@ class _FindNestedDependency extends RecursiveRiverpodAstVisitor {
       }
     }
   }
+}
+
+/// Whether [type] makes an instance of the class or inherits its code:
+/// `Foo()`, `Foo.new`, `extends Foo` and `with Foo`.
+bool _usesTheClass(NamedType type) {
+  return switch (type.parent) {
+    ConstructorName() || ExtendsClause() || WithClause() => true,
+    ClassTypeAlias(:final superclass) => superclass == type,
+    _ => false,
+  };
+}
+
+/// Whether [list] is in a static member that has its own `@Dependencies`,
+/// below [root].
+///
+/// Only a call by name runs a static member, and the lint reports that call
+/// in the caller. So the class does not have to repeat the dependencies of the
+/// member. An instance member can run through an override or the framework
+/// (`build`), so the class has to list its dependencies.
+bool _isInStaticMemberWithDependencies(
+  AccumulatedDependencyList list, {
+  required AccumulatedDependencyList root,
+}) {
+  for (
+    AccumulatedDependencyList? current = list;
+    current != null && current != root;
+    current = current.parent
+  ) {
+    if (current.dependencies == null) continue;
+
+    final isStatic = switch (current.node) {
+      MethodDeclaration(:final isStatic) => isStatic,
+      FieldDeclaration(:final isStatic) => isStatic,
+      _ => false,
+    };
+    if (isStatic) return true;
+  }
+
+  return false;
+}
+
+/// The scoped providers that the code of [list] uses.
+List<_LocatedProvider> _findUsedDependencies(AccumulatedDependencyList list) {
+  final usedDependencies = <_LocatedProvider>[];
+
+  final visitor = _FindNestedDependency(
+    list,
+    onProvider: (locatedProvider, nested, {required checkOverrides}) {
+      final provider = locatedProvider.provider;
+      if (provider is! GeneratorProviderDeclarationElement) return;
+      if (!provider.isScoped) return;
+
+      // Check if the provider is overridden. If it is, the provider doesn't
+      // count towards the unused/missing dependencies
+      if (checkOverrides && nested.isSafelyAccessibleAfterOverrides(provider)) {
+        return;
+      }
+
+      if (_isInStaticMemberWithDependencies(nested, root: list)) return;
+
+      usedDependencies.add(locatedProvider);
+    },
+  );
+
+  list.node.accept(visitor);
+
+  return usedDependencies;
 }
 
 class _Data {
@@ -231,27 +325,7 @@ class _Visitor extends SimpleAstVisitor<void> {
         return;
       }
 
-      final usedDependencies = <_LocatedProvider>[];
-
-      final visitor = _FindNestedDependency(
-        list,
-        onProvider: (locatedProvider, list, {required checkOverrides}) {
-          final provider = locatedProvider.provider;
-          if (provider is! GeneratorProviderDeclarationElement) return;
-          if (!provider.isScoped) return;
-
-          // Check if the provider is overridden. If it is, the provider doesn't
-          // count towards the unused/missing dependencies
-          if (checkOverrides &&
-              list.isSafelyAccessibleAfterOverrides(provider)) {
-            return;
-          }
-
-          usedDependencies.add(locatedProvider);
-        },
-      );
-
-      list.node.accept(visitor);
+      final usedDependencies = _findUsedDependencies(list);
 
       var unusedDependencies = list.allDependencies
           ?.where(
@@ -338,24 +412,7 @@ class ProviderDependenciesFix extends ResolvedCorrectionProducer {
     final list = accumulatedDependencyList;
 
     // Recompute used dependencies
-    final usedDependencies = <_LocatedProvider>[];
-
-    final visitor = _FindNestedDependency(
-      list,
-      onProvider: (locatedProvider, list, {required checkOverrides}) {
-        final provider = locatedProvider.provider;
-        if (provider is! GeneratorProviderDeclarationElement) return;
-        if (!provider.isScoped) return;
-
-        if (checkOverrides && list.isSafelyAccessibleAfterOverrides(provider)) {
-          return;
-        }
-
-        usedDependencies.add(locatedProvider);
-      },
-    );
-
-    list.node.accept(visitor);
+    final usedDependencies = _findUsedDependencies(list);
 
     final data = _Data(list: list, usedDependencies: usedDependencies);
 

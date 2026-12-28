@@ -1,5 +1,8 @@
 ## Unreleased
 
+- `identifierDependencies` gives a method, constructor or written getter/setter
+  without `@Dependencies` the `@Dependencies` of its class. Added
+  `IdentifierDependencies.isFromEnclosingClass`.
 - Support analyzer 13 and 14, and Freezed 4. Require Dart 3.13.
 
 ## Unreleased minor
