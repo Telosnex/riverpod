@@ -8,7 +8,7 @@ on:
     # before it is on the default branch.
     branches: [master, 'ci/**']
   schedule:
-    - cron: '37 6 * * *'
+    - cron: '41 6 * * *'
   workflow_dispatch:
 
 permissions:
