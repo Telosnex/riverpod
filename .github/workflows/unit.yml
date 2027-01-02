@@ -64,9 +64,8 @@ jobs:
           persist-credentials: false
       - uses: Telosnex/telosnex_ci_tools/actions/setup-flutter@87aa43207563577a487948df00ac33466705476e # v0.5.30
       - run: flutter pub get
-      # One package at a time. scripts/generate.sh runs them in parallel,
-      # which races: the build of packages/riverpod also claims example/ and
-      # deletes example/lib/models.g.dart, so riverpod/example runs after it.
+      # Run generators in dependency order. Riverpod excludes its nested
+      # example from its build sources; the example has its own build.
       # Only the generators of this repository and their fixtures: the
       # examples' freezed output changes with every freezed release.
       - name: build_runner
